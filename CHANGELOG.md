@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased (0.1.0-alpha.0)
+## 0.1.0-alpha.1
+
+- Docs: the README matches the source (provider-option precedence, optional `embedding`, command options, where
+  `TenantRequired` is raised).
+- Tested against Hono 5 (`hono` dev dependency `^5.0.0`); `engines.node` is `>=22.12`.
+
+## 0.1.0-alpha.0
 
 - First release: embeddings, vector stores and retrieval (RAG) for Ghuri.
 - Stores behind the `VECTORS` setting: `vectorize()` (Cloudflare Vectorize), `pgvector()` (Postgres with pgvector,
@@ -22,5 +28,3 @@
   `@ghuri/tasks`).
 - `@ghuri/vectors/agents`: `searchTool()`, `formatHits()`, `retrieve()`.
 - `@ghuri/vectors/testing`: `fakeEmbedding()`, `fakeVectorize()`, `useVectorStore()`.
-- Docs: the README matches the source (provider-option precedence, optional `embedding`, command options, where
-  `TenantRequired` is raised).

@@ -1,6 +1,6 @@
 {
   "name": "@ghuri/vectors",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Ghuri vectors: embeddings, vector stores (Cloudflare Vectorize, pgvector, the database, memory) and retrieval (RAG) for Ghuri apps and agents",
   "type": "module",
   "license": "MIT",
@@ -47,7 +47,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "build": "tsup",
@@ -79,7 +79,7 @@
     "@ghuri/tenants": "^0.1.0-alpha.3",
     "@types/node": "^24.0.0",
     "better-sqlite3": "^13.1.0",
-    "hono": "^4.13.0",
+    "hono": "^5.0.0",
     "miniflare": "^4.20260730.0",
     "tsup": "^8.5.1",
     "typescript": "~5.9.3",
