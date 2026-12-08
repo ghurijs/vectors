@@ -47,7 +47,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "build": "tsup",
@@ -79,7 +79,7 @@
     "@ghuri/tenants": "^0.1.0-alpha.3",
     "@types/node": "^24.0.0",
     "better-sqlite3": "^13.1.0",
-    "hono": "^4.13.0",
+    "hono": "^5.0.0",
     "miniflare": "^4.20260730.0",
     "tsup": "^8.5.1",
     "typescript": "~5.9.3",

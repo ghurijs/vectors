@@ -24,3 +24,5 @@
 - `@ghuri/vectors/testing`: `fakeEmbedding()`, `fakeVectorize()`, `useVectorStore()`.
 - Docs: the README matches the source (provider-option precedence, optional `embedding`, command options, where
   `TenantRequired` is raised).
+- Tested against Hono 5 (`hono` dev dependency `^5.0.0`); `engines.node` is `>=22.12`.
+
