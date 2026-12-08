@@ -1,6 +1,6 @@
 {
   "name": "@ghuri/vectors",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Ghuri vectors: embeddings, vector stores (Cloudflare Vectorize, pgvector, the database, memory) and retrieval (RAG) for Ghuri apps and agents",
   "type": "module",
   "license": "MIT",
