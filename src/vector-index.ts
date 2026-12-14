@@ -8,8 +8,17 @@ import { globalSingleton } from './global'
 import { higherIsBetter } from './math'
 import { VectorDocument } from './models'
 import { DEFAULT_VECTOR_STORE_ALIAS, vectorStores } from './registry'
-import { chunkIds, resolveNamespace, sha256Hex, stableStringify, type TenantScope, vectorId } from './scope'
+import {
+  chunkIds,
+  isTenantScoped,
+  resolveNamespace,
+  sha256Hex,
+  stableStringify,
+  type TenantScope,
+  vectorId,
+} from './scope'
 import { batches, type VectorRecord, type VectorStore } from './stores/base'
+import { tenantOfRow } from './tenants'
 
 /** A document key: model primary keys and your own ids. */
 export type Key = string | number
@@ -165,9 +174,12 @@ export class VectorIndex {
     return this.options.tenant ?? 'auto'
   }
 
-  /** The store namespace for the current tenant (and `namespace`). Throws `TenantRequired` when scoped without one. */
-  namespace(namespace?: string | null, what?: string): Promise<string> {
-    return resolveNamespace(this.name, this.tenantScope, namespace, what)
+  /**
+   * The store namespace for the current tenant (and `namespace`). Throws `TenantRequired` when scoped without one.
+   * `tenant` names a tenant by primary key instead.
+   */
+  namespace(namespace?: string | null, what?: string, tenant?: string): Promise<string> {
+    return resolveNamespace(this.name, this.tenantScope, namespace, what, tenant)
   }
 
   /** Split a document's text into chunks. */
@@ -349,10 +361,10 @@ export class VectorIndex {
     return out
   }
 
-  /** Delete documents' vectors (and manifest rows). */
+  /** Delete documents' vectors (and manifest rows). `tenant`: of this tenant (primary key), not the current one. */
   async delete(
     keys: Key | Key[],
-    opts: { namespace?: string; background?: boolean | 'auto' } = {},
+    opts: { namespace?: string; tenant?: string; background?: boolean | 'auto' } = {},
   ): Promise<void> {
     const all = list(keys).map(toKey)
     if (!all.length) return
@@ -362,10 +374,11 @@ export class VectorIndex {
         op: 'delete',
         keys: all,
         ...(opts.namespace ? { namespace: opts.namespace } : {}),
+        ...(opts.tenant !== undefined ? { tenant: opts.tenant } : {}),
       })
       return
     }
-    await this.deleteKeys(all, await this.namespace(opts.namespace, 'Deleting'))
+    await this.deleteKeys(all, await this.namespace(opts.namespace, 'Deleting', opts.tenant))
   }
 
   private async deleteKeys(keys: string[], namespace: string): Promise<void> {
@@ -390,9 +403,49 @@ export class VectorIndex {
     if (store.deleteDocuments) await store.deleteDocuments(namespace, keys)
   }
 
-  /** Delete every document of the current namespace (the current tenant's, when scoped). */
-  async clear(opts: { namespace?: string } = {}): Promise<void> {
-    const namespace = await this.namespace(opts.namespace, 'Clearing')
+  /**
+   * Delete every document of the current namespace (the current tenant's, when scoped). `tenant` names a tenant by
+   * primary key, which may be deleted already.
+   */
+  async clear(opts: { namespace?: string; tenant?: string } = {}): Promise<void> {
+    await this.clearResolved(await this.namespace(opts.namespace, 'Clearing', opts.tenant))
+  }
+
+  /**
+   * Delete everything this index holds for a tenant: its documents and, with the `vectors` app, those in its
+   * namespaces (`{ namespace }`). Works after the tenant was deleted. Runs on its own when a `TENANTS.MODEL` row is
+   * deleted. A namespace whose full name was over 64 bytes is stored hashed and cannot be found this way: clear it
+   * with `clear({ tenant, namespace })`.
+   */
+  async clearTenant(tenant: Key, opts: { background?: boolean | 'auto' } = {}): Promise<void> {
+    const pk = String(tenant)
+    if (!pk || !isTenantScoped(this.tenantScope)) {
+      throw new VectorsError(
+        pk
+          ? `The vector index '${this.name}' is not scoped to tenants.`
+          : 'clearTenant() needs a tenant primary key.',
+      )
+    }
+    if (useBackground(opts.background)) {
+      await enqueueVectorJob({ index: this.name, op: 'clearTenant', tenant: pk })
+      return
+    }
+    const own = await this.namespace(undefined, 'Clearing', pk)
+    const namespaces = new Set([own])
+    if (manifestAvailable()) {
+      const prefix = `${this.name}|t=${pk}|`
+      const found = (await VectorDocument.objects
+        .filter({ index: this.name, namespace__startswith: prefix })
+        .orderBy('namespace')
+        .valuesList('namespace', { flat: true })
+        .distinct()) as string[]
+      // Compared again here: SQLite's LIKE ignores case, and 'Acme' and 'acme' can be two tenants.
+      for (const ns of found) if (ns.startsWith(prefix)) namespaces.add(ns)
+    }
+    for (const ns of namespaces) await this.clearResolved(ns)
+  }
+
+  private async clearResolved(namespace: string): Promise<void> {
     const store = this.store
     const manifest = manifestAvailable()
     if (store.clearNamespace) await store.clearNamespace(namespace)
@@ -469,8 +522,15 @@ export class VectorIndex {
 
   /** @internal Run a background job (`vectors.index` task). */
   async runJob(job: VectorJob): Promise<IndexResult | null> {
+    if (job.op === 'clearTenant') {
+      await this.clearTenant(job.tenant ?? '')
+      return null
+    }
     if (job.op === 'delete') {
-      await this.delete(job.keys ?? [], { ...(job.namespace ? { namespace: job.namespace } : {}) })
+      await this.delete(job.keys ?? [], {
+        ...(job.namespace ? { namespace: job.namespace } : {}),
+        ...(job.tenant !== undefined ? { tenant: job.tenant } : {}),
+      })
       return null
     }
     return this.indexDocuments(job.documents ?? [], {
@@ -592,7 +652,7 @@ export class ModelIndex<M extends ModelClass> extends VectorIndex {
   /** Remove rows (instances or primary keys) from the index. */
   override async delete(
     objsOrPks: Key | Key[] | Instance<M> | Instance<M>[],
-    opts: { namespace?: string; background?: boolean | 'auto' } = {},
+    opts: { namespace?: string; tenant?: string; background?: boolean | 'auto' } = {},
   ): Promise<void> {
     const keys = list(objsOrPks as any[]).map((o) => (o && typeof o === 'object' ? (o as any).pk : o))
     return super.delete(keys as Key[], opts)
@@ -639,7 +699,7 @@ export class ModelIndex<M extends ModelClass> extends VectorIndex {
   }
 
   override async runJob(job: VectorJob): Promise<IndexResult | null> {
-    if (job.op === 'delete') return super.runJob(job)
+    if (job.op !== 'index') return super.runJob(job)
     return this.indexPks(job.keys ?? [], {
       ...(job.namespace ? { namespace: job.namespace } : {}),
       ...(job.force ? { force: true } : {}),
@@ -661,7 +721,9 @@ export class ModelIndex<M extends ModelClass> extends VectorIndex {
       async ({ instance, using }) => {
         const pk = (instance as any).pk
         if (pk === null || pk === undefined) return
-        await onCommit(() => this.delete(pk, { background }), { using })
+        // The row's own tenant, read now: it may be deleted too (a cascade), or the code may run without a tenant.
+        const tenant = isTenantScoped(this.tenantScope) ? tenantOfRow(instance) : undefined
+        await onCommit(() => this.delete(pk, { background, ...(tenant ? { tenant } : {}) }), { using })
       },
       { sender: this.model, uid: `ghuri.vectors.delete:${this.name}` },
     )

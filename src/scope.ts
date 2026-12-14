@@ -1,6 +1,7 @@
 // Tenant scoping: a scoped index takes the tenant from core's context carriers (`captureContext().tenant`, which
 // @ghuri/tenants registers) and puts it into the store namespace. No tenant means `TenantRequired`: fail closed.
-import { captureContext, getContextCarriers } from '@ghuri/core'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { captureContext, getContext, getContextCarriers, runWithContext } from '@ghuri/core'
 import { TenantRequired, VectorsError } from './errors'
 
 /** Name of the tenant carrier of `@ghuri/tenants`. */
@@ -17,6 +18,18 @@ export function isTenantScoped(scope: TenantScope): boolean {
 /** The carried tenant primary key, or undefined. */
 export function carriedTenant(): string | undefined {
   return captureContext()[TENANT_CARRIER]
+}
+
+// The async context while this module loads: outside every request, so outside every tenant.
+const outside = AsyncLocalStorage.snapshot()
+
+/**
+ * Run `fn` in the current Ghuri context but without the request's carried context. A job about a deleted tenant must
+ * not carry that tenant: the worker would fail to restore it.
+ */
+export function withoutCarriedContext<R>(fn: () => R): R {
+  const ctx = getContext()
+  return outside(() => runWithContext(ctx, fn)) as R
 }
 
 const encoder = new TextEncoder()
@@ -43,17 +56,18 @@ const MAX_NAMESPACE_BYTES = 64
 
 /**
  * The store namespace of an index: `<index>`, plus `|t=<tenant>` when scoped and `|<namespace>` when given. Longer
- * than 64 bytes (Vectorize's limit) it becomes `h:<sha-256>`.
+ * than 64 bytes (Vectorize's limit) it becomes `h:<sha-256>`. `forTenant` names the tenant instead of the carried one.
  */
 export async function resolveNamespace(
   index: string,
   scope: TenantScope,
   namespace?: string | null,
   what = 'This operation',
+  forTenant?: string,
 ): Promise<string> {
   const parts = [index]
   if (isTenantScoped(scope)) {
-    const tenant = carriedTenant()
+    const tenant = forTenant ?? carriedTenant()
     if (!tenant) {
       throw new TenantRequired(
         `${what} on the tenant-scoped vector index '${index}' needs a current tenant: run it inside a request handled by TenantMiddleware or runAsTenant(tenant, fn). Use { tenant: false } for indexes shared by every tenant.`,

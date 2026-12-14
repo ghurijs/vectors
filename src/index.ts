@@ -75,6 +75,7 @@ export { type DatabaseStoreOptions, DatabaseVectorStore, databaseStore } from '.
 export { MemoryVectorStore, memoryStore } from './stores/memory'
 export { filterSql, PGVECTOR_OPS, type PgvectorOptions, PgvectorStore, pgvector } from './stores/pgvector'
 export { type VectorizeIndexLike, type VectorizeOptions, VectorizeStore, vectorize } from './stores/vectorize'
+export { clearTenantVectors } from './tenant-deletion'
 export {
   type Document,
   getVectorIndex,

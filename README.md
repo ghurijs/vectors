@@ -112,6 +112,8 @@ gone.
 With `@ghuri/tenants`, indexes are scoped to the current tenant (`tenant: 'auto'`): the tenant from core's context
 carriers goes into the store namespace, and every operation without one (`index`, `delete`, `clear`, `keys`,
 `search`, and `ModelIndex.update()`) raises `TenantRequired` (also inside `withoutTenant()`). `tenant: false` makes an index shared by every tenant.
+Deleting a `TENANTS.MODEL` row deletes the tenant's vectors from every scoped index; `clearTenantVectors(pk)` or
+`ghuri clear_index --tenant <pk>` does it for a tenant that is gone already.
 
 ## 7. Background indexing
 

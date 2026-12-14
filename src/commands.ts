@@ -2,7 +2,7 @@
 // createvectortable for pgvector stores (Django's createcachetable).
 import { type ArgumentParser, BaseCommand, CommandError, type CommandIO, restoreContext } from '@ghuri/core'
 import { vectorStores } from './registry'
-import { TENANT_CARRIER } from './scope'
+import { isTenantScoped, TENANT_CARRIER } from './scope'
 import { ModelIndex, type VectorIndex, vectorIndexes } from './vector-index'
 
 function names(value: unknown): string[] {
@@ -30,10 +30,13 @@ function selectIndexes(args: Record<string, unknown>): VectorIndex[] {
   })
 }
 
+function tenantArg(args: Record<string, unknown>): string {
+  return args.tenant === undefined || args.tenant === null ? '' : String(args.tenant)
+}
+
 /** Run `fn` as the tenant given by `--tenant`, through core's context carriers. */
 function asTenant<R>(args: Record<string, unknown>, fn: () => Promise<R>): Promise<R> {
-  const tenant =
-    args.tenant === undefined || args.tenant === null || args.tenant === '' ? '' : String(args.tenant)
+  const tenant = tenantArg(args)
   return tenant ? restoreContext({ [TENANT_CARRIER]: tenant }, fn) : fn()
 }
 
@@ -68,13 +71,21 @@ async function update(args: Record<string, unknown>, io: CommandIO, force: boole
   })
 }
 
-async function clear(args: Record<string, unknown>, io: CommandIO): Promise<void> {
-  await asTenant(args, async () => {
-    for (const index of selectIndexes(args)) {
-      await index.clear(namespaceOpt(args))
-      io.stdout(io.style.success(`Cleared '${index.name}'.`))
-    }
-  })
+/**
+ * Clear indexes. With `--tenant`, only that tenant's documents, also when the tenant is deleted already; indexes shared
+ * by every tenant are left alone. `everyNamespace`: all of the tenant's namespaces, not only the given one.
+ */
+async function clear(args: Record<string, unknown>, io: CommandIO, everyNamespace: boolean): Promise<void> {
+  const tenant = tenantArg(args)
+  for (const index of selectIndexes(args)) {
+    if (!tenant) await index.clear(namespaceOpt(args))
+    else if (!isTenantScoped(index.tenantScope)) {
+      io.stdout(`Skipping '${index.name}': shared by every tenant.`)
+      continue
+    } else if (everyNamespace && !args.namespace) await index.clearTenant(tenant)
+    else await index.clear({ ...namespaceOpt(args), tenant })
+    io.stdout(io.style.success(`Cleared '${index.name}'${tenant ? ` for tenant '${tenant}'` : ''}.`))
+  }
 }
 
 /** `ghuri update_index [index…] [--tenant pk] [--batch-size 100] [--force]` */
@@ -94,14 +105,14 @@ export class UpdateIndexCommand extends BaseCommand {
 
 /** `ghuri clear_index [index…] [--tenant pk]` */
 export class ClearIndexCommand extends BaseCommand {
-  static override help = 'Delete every vector of vector indexes (in one tenant when scoped).'
+  static override help = 'Delete every vector of vector indexes (one tenant with --tenant, deleted or not).'
 
   override addArguments(parser: ArgumentParser): void {
     indexArguments(parser)
   }
 
   async handle(args: Record<string, unknown>, io: CommandIO): Promise<void> {
-    await clear(args, io)
+    await clear(args, io, true)
   }
 }
 
@@ -114,7 +125,7 @@ export class RebuildIndexCommand extends BaseCommand {
   }
 
   async handle(args: Record<string, unknown>, io: CommandIO): Promise<void> {
-    await clear(args, io)
+    await clear(args, io, false)
     await update(args, io, true)
   }
 }
