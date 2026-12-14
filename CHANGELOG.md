@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.2
 
 - **Fix (data retention):** deleting a tenant deletes its vectors. They stayed in the store, with the documents' text,
   because the tenant is only part of a namespace string that no cascade reaches. Deleting a `TENANTS.MODEL` row now
