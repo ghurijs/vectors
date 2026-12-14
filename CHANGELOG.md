@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Fix (data retention):** deleting a tenant deletes its vectors. They stayed in the store, with the documents' text,
+  because the tenant is only part of a namespace string that no cascade reaches. Deleting a `TENANTS.MODEL` row now
+  clears every tenant-scoped index once the deletion commits, as a task when `@ghuri/tasks` is loaded. Tenants deleted
+  before this release: `ghuri clear_index --tenant <pk>`.
+- **Fix:** deleting a row of a tenant model removes it from its `ModelIndex` in every case. Without a current tenant
+  (`withoutTenant()`, the admin) and when the tenant itself was deleted, the clean-up task failed and the vectors stayed.
+- `VectorIndex.clearTenant(pk)`, `clearTenantVectors(pk)`, and a `tenant` option on `clear()` and `delete()`: they work for
+  a tenant that is deleted already.
+- **Behaviour change:** `clear_index --tenant <pk>` accepts a deleted tenant, clears all of the tenant's namespaces, and
+  skips indexes shared by every tenant (`tenant: false`), which it used to clear for everyone.
+
 ## 0.1.0-alpha.1
 
 - Docs: the README matches the source (provider-option precedence, optional `embedding`, command options, where

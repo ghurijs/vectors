@@ -5,6 +5,7 @@
 import { apps, ImproperlyConfigured } from '@ghuri/core'
 import type { Metadata } from './filters'
 import { globalSingleton } from './global'
+import { withoutCarriedContext } from './scope'
 
 /** Name of the task that runs background indexing. */
 export const VECTOR_TASK_NAME = 'vectors.index'
@@ -15,12 +16,15 @@ export const VECTOR_TASK_MAX_ATTEMPTS = 3
 export interface VectorJob {
   /** The index name. */
   index: string
-  op: 'index' | 'delete'
+  /** `clearTenant` deletes every document of `tenant`. */
+  op: 'index' | 'delete' | 'clearTenant'
   /** Document keys (`delete`) or model primary keys (`index` on a `ModelIndex`). */
   keys?: string[]
   /** Plain documents to index (`VectorIndex`). */
   documents?: Array<{ key: string; text: string; metadata?: Metadata }>
   namespace?: string
+  /** The tenant the job is about, when it is not the carried one (a deleted tenant cannot be restored). */
+  tenant?: string
   force?: boolean
 }
 
@@ -92,7 +96,7 @@ export function useBackground(background: boolean | 'auto' | undefined): boolean
 export async function enqueueVectorJob(job: VectorJob): Promise<VectorTaskResult> {
   const t = vectorTask()
   if (!t) throw new ImproperlyConfigured('@ghuri/tasks is not loaded.')
-  return t.enqueue(job)
+  return job.tenant === undefined ? t.enqueue(job) : withoutCarriedContext(() => t.enqueue(job))
 }
 
 // Define the task when apps load, so a worker knows `vectors.index` before the first message arrives.
